@@ -9,7 +9,7 @@
 | 模块 | 说明 |
 |------|------|
 | **大模型对话** | OpenAI 兼容 `POST …/chat/completions`；系统提示词偏向短句、口语、适合朗读。 |
-| **语音合成 TTS** | 解码为 `AudioBuffer` 后由 **MotionSync** 驱动口型；**小米 MiMo**（`mimo-v2-tts`）走 `chat/completions` + `assistant`；其余走 **`/audio/speech`**。 |
+| **语音合成 TTS** | 解码为 `AudioBuffer` 后由 **MotionSync** 驱动口型；**小米 MiMo**（`mimo-v2-tts`）走 `chat/completions` + `assistant`；其余走 **`/audio/speech`**。支持 **渐进分块**（默认最多 **3** 段：首段最短求快出音、第二段短于第三段以利预取衔接）、**并发预取**、可选 **本地垫音**（`public/audio/tts-fillers/`，`npm install` 时会生成占位 wav）。 |
 | **语音输入** | **按住麦克风、松开发送**。**浏览器内置**（Web Speech API）或 **阿里云百炼多模态转写**（录音上传至 `…/multimodal-generation/generation`）。 |
 | **视频小窗** | 舞台右上角 **本地摄像头**（`getUserMedia`），开启后占位提示隐藏；可关闭并停止轨道。 |
 | **Live2D 表现** | **不跟随鼠标**（`autoInteract: false`）；**视线正视镜头**（对模型面部锚点做 `focus`，非画布几何中心）；可环境变量微调。 |
@@ -17,6 +17,23 @@
 | **开发代理** | `npm run dev` 时按 `.env` 生成 **`/__proxy/chat`**、**`/__proxy/tts`**、**`/__proxy/dashscope`**；本地 **HTTP** 上游 `secure: false`（如 Ollama）。 |
 | **顶栏入口** | **「⚙ 模型与 API 设置」** 展开侧栏设置并滚动到表单位置。 |
 | **卡通形象切换** | 侧栏顶部 **「卡通形象（Live2D）」** 下拉框：**Kei Vowels Pro**、**Kei Basic**、**自定义（.env 路径）**；点 **「应用角色」** 热切换（会清空对话并重建 Pixi 场景）。 |
+| **代码模块化** | 对话、语音（STT/TTS 调度）、Live2D 角色分目录实现，便于拷贝到其他项目或后续拆包（见下文 **源代码结构**）。 |
+
+---
+
+## 源代码结构（便于复用）
+
+| 路径 | 职责 |
+|------|------|
+| [`src/main.ts`](src/main.ts) | 应用编排：DOM、对话历史、把 URL/配置注入各模块。 |
+| [`src/modules/chat/`](src/modules/chat/) | 大模型：`fetchChatCompletion`（OpenAI 兼容）、类型与可选调试回调；无 Live2D。 |
+| [`src/modules/voice/`](src/modules/voice/) | 语音：`fetchTtsAudio`、`speakChunked`（分块/垫音/播放）、`initSpeechInput`（浏览器 STT / 百炼转写）；依赖注入 `lipSync`、`getAudioContext`。 |
+| [`src/modules/character/`](src/modules/character/) | 角色：`mountLive2dFromPreset`、`bootLive2d`、`teardownLive2dStage`；通过 [`src/types/lipsync.ts`](src/types/lipsync.ts) 的 `LipSyncOutput` 与语音层解耦。 |
+| [`src/lib/`](src/lib/) | 共享工具：`api-url`、`runtime-config`、`tts-chunks`（含渐进三段 `splitTextProgressive`）、`tts-filler`、`live2d-viewport`、`network-error-hint` 等。 |
+| [`src/config/`](src/config/) | 角色预设、API 预设模板。 |
+| [`src/settings-ui.ts`](src/settings-ui.ts)、[`src/api-debug-panel.ts`](src/api-debug-panel.ts) | 侧栏与 API 调试 UI，仍属应用层。 |
+
+依赖约定：**character** 不引用 **chat** / **voice**；**voice** 不引用 **pixi-live2d-display**（口型仅通过 `LipSyncOutput`）。
 
 ---
 
@@ -51,6 +68,11 @@
 
 - **预设**：小米 MiMo、OpenAI Speech、自定义（OpenAI 式 `/audio/speech`）。
 - **Base URL / API Key / 模型 / 音色**：`mimo-v2-tts` 自动走小米协议，否则走 OpenAI Speech 路径。
+- **分块模式**：`whole` 为整段一次 TTS；`sentence` 与 `aggressive` 在 **当前朗读管线** 中均走渐进 [`splitTextProgressive`](src/lib/tts-chunks.ts)（最多 3 段）；按句/更细粒度拆分由同文件内 [`splitTextForTts`](src/lib/tts-chunks.ts) 实现，可供扩展或其它调用场景。
+- **渐进朗读**（非 `whole` 时）：第 1 段字数上限最小（首包快）、第 2 段有单独上限，且实现上会 **压低第 2 段相对剩余文本的比例**，使 **第 3 段明显更长**，减少第二段 TTS 尚未返回时的卡顿。
+- **并发请求数**：多段时同时发起的 TTS 请求数（上限 3），与分块配合做预取。
+- **垫音**：正式 TTS 前随机尝试播放 `public/audio/tts-fillers/` 下短音频（口型同步）；安装依赖时 **`postinstall`** 会运行 `generate-tts-filler-wavs` 生成占位 wav，也可手动 `npm run generate-tts-fillers`。
+- **最大段数**：1～3，由 [`splitTextProgressive`](src/lib/tts-chunks.ts) 与运行时 `ttsMaxChunkCount` 控制，避免一次回复触发过多 TTS 请求。（工具函数 [`capTtsChunkCount`](src/lib/tts-chunks.ts) 仍可用于其它分块结果的合并。）
 
 ### Tab：语音识别
 
@@ -115,6 +137,7 @@ VITE_CHARACTER_PRESET=custom-env
 
 ```bash
 npm install
+# install 结束时会 postinstall 生成 public/audio/tts-fillers/*.wav 垫音占位；缺失时可 npm run generate-tts-fillers
 cp .env.example .env
 # 编辑 .env，填入各 VITE_*（也可用侧栏保存到本机）
 
@@ -136,13 +159,14 @@ npm run dev              # 浏览器打开终端提示的本地地址
 | `npm run download-model` | 下载 **Kei Vowels Pro** 到 `public/models/kei_vowels_pro/`。 |
 | `npm run download-model-basic` | 下载 **Kei Basic** 到 `public/models/kei_basic/`。 |
 | `npm run download-models` | 连续执行上述两条。 |
+| `npm run generate-tts-fillers` | 生成 `public/audio/tts-fillers/` 下垫音 wav（`npm install` 时 **`postinstall`** 也会执行）。 |
 | `npm run test-apis` | 用根目录 `.env` 自检对话 + TTS HTTP（Node）；代理异常时可 `unset HTTP_PROXY HTTPS_PROXY ALL_PROXY`。 |
 
 ---
 
 ## 单元测试范围
 
-`api-url`、`runtime-config`、`character-presets`（角色资源 URL）、`dashscope-multimodal`、`speech-recognition-errors` 等。
+`api-url`、`runtime-config`、`character-presets`（角色资源 URL）、`tts-chunks`、`live2d-viewport`；语音识别相关用例位于 [`src/modules/voice/`](src/modules/voice/)（`dashscope-multimodal`、`speech-recognition-errors`）。
 
 ---
 
@@ -160,11 +184,19 @@ npm run dev              # 浏览器打开终端提示的本地地址
 | `VITE_TTS_MODEL` | `mimo-v2-tts` → 小米协议；否则 → `/audio/speech` |
 | `VITE_TTS_VOICE` | OpenAI 式 TTS 音色 |
 | `VITE_TTS_FORMAT` | 如 `mp3` |
+| `VITE_TTS_CHUNK_MODE` | `sentence`（默认）\|`whole`\|`aggressive`，见侧栏 TTS |
+| `VITE_TTS_CHUNK_MAX_CHARS` | 非渐进模式下按长度拆句时的参考上限 |
+| `VITE_TTS_CONCURRENT_REQUESTS` | 多段 TTS 同时请求数（1～3） |
+| `VITE_TTS_FIRST_CHUNK_MAX_CHARS` | 渐进第 1 段最大字数（首包尽量短） |
+| `VITE_TTS_SECOND_CHUNK_MAX_CHARS` | 渐进第 2 段上限（实际还会按剩余文本比例收紧，使第 3 段更长） |
+| `VITE_TTS_FILLER` | `true` / `false`：是否在正式 TTS 前播放垫音 |
+| `VITE_TTS_MAX_CHUNKS` | 单次回复 TTS 段数上限（1～3） |
 | `VITE_CHARACTER_PRESET` | 默认角色：`kei-vowels-pro`、`kei-basic`、`custom-env` |
 | `VITE_MODEL_URL` | `custom-env` 或回退时用：`.model3.json` 路径 |
 | `VITE_MOTIONSYNC_URL` | `custom-env` 或回退时用：`.motionsync3.json` 路径 |
 | `VITE_LIVE2D_FOCUS_FACE_Y` | 正视微调：脸相对锚点向上，占模型高度比例（默认 `0.2`） |
 | `VITE_LIVE2D_FOCUS_FACE_X` | 正视微调：左右占模型宽度比例（默认 `0`） |
+| `VITE_LIVE2D_VIEW_WIDTH` / `VITE_LIVE2D_VIEW_HEIGHT` | Live2D 画布逻辑尺寸（改后重启 dev） |
 | `VITE_SPEECH_LANG` | 浏览器语音识别语言 |
 | `VITE_SPEECH_INPUT_MODE` | `browser` 或 `dashscope` |
 | `VITE_DASHSCOPE_BASE_URL` | 百炼根地址（默认北京域名） |

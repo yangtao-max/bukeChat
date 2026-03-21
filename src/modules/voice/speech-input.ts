@@ -1,18 +1,28 @@
-import { getRuntimeConfig } from './lib/runtime-config'
-import { transcribeAudioWithDashscope } from './lib/dashscope-multimodal'
-import { hintForBrowserSpeechError } from './lib/speech-recognition-errors'
+import type { SpeechInputMode } from '../../lib/runtime-config'
+import { transcribeAudioWithDashscope } from './dashscope-multimodal'
+import { hintForBrowserSpeechError } from './speech-recognition-errors'
 
 type SpeechRecognitionConstructor = new () => SpeechRecognition
+
+export type SpeechInputRuntimeSlice = {
+  speechInputMode: SpeechInputMode
+  speechLang: string
+  dashscopeApiKey: string
+  chatApiKey: string
+  dashscopeBase: string
+  dashscopeAudioModel: string
+}
 
 export type SpeechInputOptions = {
   micBtn: HTMLButtonElement
   inputEl: HTMLInputElement
   setHint: (text: string) => void
   isBusy: () => boolean
-  /** 开发模式走 Vite 代理 */
   dev: boolean
   devProxy: boolean
   onFinalText: (text: string) => void
+  /** 语音识别相关配置（可由 getRuntimeConfig 封装传入） */
+  getSpeechConfig: () => SpeechInputRuntimeSlice
 }
 
 function pickRecorderMime(): string | undefined {
@@ -28,7 +38,16 @@ function pickRecorderMime(): string | undefined {
 }
 
 export function initSpeechInput(opts: SpeechInputOptions): { reconfigure: () => void } {
-  const { micBtn, inputEl, setHint, isBusy, dev, devProxy, onFinalText } = opts
+  const {
+    micBtn,
+    inputEl,
+    setHint,
+    isBusy,
+    dev,
+    devProxy,
+    onFinalText,
+    getSpeechConfig,
+  } = opts
 
   const win = window as Window & {
     SpeechRecognition?: SpeechRecognitionConstructor
@@ -37,20 +56,19 @@ export function initSpeechInput(opts: SpeechInputOptions): { reconfigure: () => 
   const SpeechCtor = win.SpeechRecognition ?? win.webkitSpeechRecognition
 
   function syncMicBtn() {
-    const mode = getRuntimeConfig().speechInputMode
+    const mode = getSpeechConfig().speechInputMode
     micBtn.disabled = mode === 'browser' && !SpeechCtor
   }
 
   let recognition: SpeechRecognition | null = null
   let holding = false
-  /** 浏览器识别：stop() 后最终结果在 onend 前才到齐 */
   let pendingBrowserSubmit = false
   let mediaStream: MediaStream | null = null
   let mediaRecorder: MediaRecorder | null = null
   let recordChunks: Blob[] = []
 
   function effectiveMode() {
-    return getRuntimeConfig().speechInputMode
+    return getSpeechConfig().speechInputMode
   }
 
   function setupBrowserRecognition() {
@@ -109,7 +127,7 @@ export function initSpeechInput(opts: SpeechInputOptions): { reconfigure: () => 
   }
 
   async function startDashscopeCapture() {
-    const cfg = getRuntimeConfig()
+    const cfg = getSpeechConfig()
     const key =
       cfg.dashscopeApiKey.trim() || cfg.chatApiKey.trim()
     if (!key) {
@@ -171,7 +189,7 @@ export function initSpeechInput(opts: SpeechInputOptions): { reconfigure: () => 
       return
     }
 
-    const cfg = getRuntimeConfig()
+    const cfg = getSpeechConfig()
     const key =
       cfg.dashscopeApiKey.trim() || cfg.chatApiKey.trim()
     try {
@@ -217,7 +235,7 @@ export function initSpeechInput(opts: SpeechInputOptions): { reconfigure: () => 
       return
     }
 
-    recognition.lang = getRuntimeConfig().speechLang
+    recognition.lang = getSpeechConfig().speechLang
     inputEl.value = ''
     setHint('聆听中…松开发送。')
     try {
@@ -279,7 +297,7 @@ export function initSpeechInput(opts: SpeechInputOptions): { reconfigure: () => 
   function reconfigure() {
     pendingBrowserSubmit = false
     setupBrowserRecognition()
-    if (recognition) recognition.lang = getRuntimeConfig().speechLang
+    if (recognition) recognition.lang = getSpeechConfig().speechLang
     syncMicBtn()
   }
 

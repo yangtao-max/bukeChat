@@ -1,4 +1,4 @@
-import { resolveDashscopeFetchUrl } from './api-url'
+import { resolveDashscopeFetchUrl } from '../../lib/api-url'
 
 const TRANSCRIBE_PROMPT =
   '请把这段语音转写成文本：只输出你听到的内容本身，使用与说话一致的语言；不要翻译、不要解释、不要前缀说明。'

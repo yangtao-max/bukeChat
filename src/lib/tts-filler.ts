@@ -1,4 +1,4 @@
-import type { MotionSync } from 'live2d-motionsync'
+import type { LipSyncOutput } from '../types/lipsync'
 
 /** public 目录资源，需带 Vite `base`（子路径部署时不能写死 `/` 开头） */
 function publicAssetUrl(pathFromRoot: string): string {
@@ -27,7 +27,7 @@ function buildFillerCandidates(): string[] {
  * @returns 是否成功播到至少一条
  */
 export async function playRandomTtsFiller(
-  motionSync: MotionSync,
+  lipSync: LipSyncOutput,
   audioCtx: AudioContext,
 ): Promise<boolean> {
   const order = [...buildFillerCandidates()].sort(() => Math.random() - 0.5)
@@ -43,8 +43,8 @@ export async function playRandomTtsFiller(
         continue
       }
       if (buf.duration <= 0) continue
-      motionSync.reset()
-      await motionSync.play(buf)
+      lipSync.reset()
+      await lipSync.play(buf)
       return true
     } catch {
       continue
