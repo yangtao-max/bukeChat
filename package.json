@@ -1,0 +1,29 @@
+{
+  "name": "bukechat",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "download-model": "node scripts/download-kei-model.mjs",
+    "download-model-basic": "node scripts/download-kei-basic-model.mjs",
+    "download-models": "npm run download-model && npm run download-model-basic",
+    "test-apis": "node scripts/test-apis.mjs",
+    "generate-tts-fillers": "node scripts/generate-tts-filler-wavs.mjs",
+    "postinstall": "node scripts/generate-tts-filler-wavs.mjs"
+  },
+  "devDependencies": {
+    "typescript": "~5.9.3",
+    "vite": "^8.0.1",
+    "vitest": "^3.2.4"
+  },
+  "dependencies": {
+    "live2d-motionsync": "^0.0.4",
+    "pixi-live2d-display": "^0.4.0",
+    "pixi.js": "^6.5.10"
+  }
+}

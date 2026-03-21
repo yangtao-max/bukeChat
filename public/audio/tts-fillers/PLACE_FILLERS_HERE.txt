@@ -1,0 +1,17 @@
+垫语气音频（给正式 TTS 并发争取时间）
+=====================================
+
+默认文件名（与代码一致，可替换为真人/自录，建议 WAV 或浏览器能解码的格式）：
+
+  hao.wav        — 如「好」
+  xiangxiang.wav — 如「我想想」
+  hum.wav        — 如「嗯～～」
+
+若使用 MP3，请将 src/lib/tts-filler.ts 里路径改为 .mp3。
+
+占位：执行 npm install 时会 postinstall 自动生成；也可手动
+  npm run generate-tts-fillers
+会写入带极弱底噪的 WAV（约 0.75s / 1.1s / 1.45s 递增），避免全零 PCM 在部分环境 duration=0；
+请尽快换成真实语气音（好 / 我想想 / 嗯～）。
+
+侧栏 TTS 可关闭「播放垫语气音」。

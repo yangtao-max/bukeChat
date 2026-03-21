@@ -1,0 +1,25 @@
+本应用默认使用 live2d-motionSync 文档里的范例模型 Kei Vowels Pro（Q 版大头，含 MotionSync3）。
+
+在本机项目根目录执行（需能访问外网；通过 jsDelivr 拉取资源）：
+
+  npm run download-model              # Kei Vowels Pro（Q 版）
+  npm run download-model-basic        # Kei Basic（官方 MotionSync 示例）
+  npm run download-models             # 两套都下载
+
+若 Node 报 connect 0.0.0.0:443，多半是代理环境变量异常，可先：
+
+  unset HTTP_PROXY HTTPS_PROXY ALL_PROXY
+  npm run download-model
+
+自检 LLM + TTS（读 .env）：
+
+  npm run test-apis
+
+完成后应出现：
+
+  public/models/kei_vowels_pro/kei_vowels_pro.model3.json
+
+也可自行从仓库拷贝：
+https://github.com/liyao1520/live2d-motionSync/tree/main/docs/public/models/kei_vowels_pro
+
+Motion Sync 说明：https://docs.live2d.com/en/cubism-editor-manual/motion-sync/

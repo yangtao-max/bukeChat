@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Live2D 实时对话</title>
+    <!-- Cubism 4 Core：须先于应用加载（见 pixi-live2d-display 文档） -->
+    <script src="/vendor/live2dcubismcore.min.js"></script>
+  </head>
+  <body>
+    <div id="app">
+      <header class="topbar">
+        <div class="topbar-main">
+          <h1>Live2D 对话</h1>
+          <p class="subtitle">
+            语音或文字对话，角色按 TTS 音频做口型同步（
+            <a
+              href="https://github.com/liyao1520/live2d-motionSync"
+              target="_blank"
+              rel="noreferrer"
+              >live2d-motionsync</a
+            >
+            ）
+          </p>
+        </div>
+        <div class="topbar-actions">
+          <button
+            type="button"
+            id="btn-toggle-api-debug"
+            class="btn api-debug-toggle"
+            aria-controls="api-debug-panel"
+            aria-expanded="false"
+            title="查看每次大模型与 TTS 请求（摘要，不含 API Key）"
+          >
+            API 调试
+          </button>
+          <button
+            type="button"
+            id="btn-open-settings"
+            class="btn settings-entry"
+            aria-controls="settings-panel"
+            aria-expanded="false"
+            title="配置大模型 API、TTS 与语音识别"
+          >
+            ⚙ 模型与 API 设置
+          </button>
+        </div>
+      </header>
+      <main class="layout">
+        <section class="stage-wrap" id="stage-wrap">
+          <canvas id="live2d-canvas" aria-label="Live2D 角色"></canvas>
+          <div class="pip-stack" aria-label="本地画面">
+            <video
+              id="local-pip"
+              class="local-pip"
+              playsinline
+              muted
+              autoplay
+              aria-hidden="true"
+            ></video>
+            <div id="pip-placeholder" class="pip-placeholder">摄像头未开启</div>
+            <div class="pip-actions">
+              <button type="button" id="btn-pip-on" class="btn pip-btn">开启摄像头</button>
+              <button type="button" id="btn-pip-off" class="btn pip-btn" hidden>关闭</button>
+            </div>
+          </div>
+          <p id="stage-status" class="stage-status">正在初始化…</p>
+        </section>
+        <aside class="panel">
+          <details class="settings-panel" id="settings-panel">
+            <summary class="settings-summary">
+              模型与 API 设置（Tab：LLM / TTS / 语音识别）— 点击本行可收起
+            </summary>
+            <div class="settings-body">
+              <p class="settings-note">
+                麦克风按钮为<strong>按住说话、松开发送</strong>。密钥仅存本机浏览器；勿在公共电脑保存
+                Key。
+              </p>
+              <div class="settings-fieldset settings-character-block">
+                <label class="settings-row">
+                  <span>卡通形象（Live2D）</span>
+                  <select id="character-preset" aria-label="选择 Live2D 角色"></select>
+                </label>
+                <p class="settings-inline-hint">
+                  两个内置角色需分别下载资源（见 README）。切换后点「应用角色」会<strong>重新加载</strong>
+                  Live2D 并<strong>清空对话记录</strong>。
+                </p>
+                <button type="button" id="btn-apply-character" class="btn settings-apply-character">
+                  应用角色
+                </button>
+              </div>
+              <div
+                class="settings-tablist"
+                role="tablist"
+                aria-label="按模型类型切换设置"
+              >
+                <button
+                  type="button"
+                  class="settings-tab"
+                  role="tab"
+                  id="settings-tab-llm"
+                  data-settings-tab="llm"
+                  aria-selected="true"
+                  aria-controls="settings-panel-llm"
+                  tabindex="0"
+                >
+                  大模型 LLM
+                </button>
+                <button
+                  type="button"
+                  class="settings-tab"
+                  role="tab"
+                  id="settings-tab-tts"
+                  data-settings-tab="tts"
+                  aria-selected="false"
+                  aria-controls="settings-panel-tts"
+                  tabindex="-1"
+                >
+                  TTS
+                </button>
+                <button
+                  type="button"
+                  class="settings-tab"
+                  role="tab"
+                  id="settings-tab-speech"
+                  data-settings-tab="speech"
+                  aria-selected="false"
+                  aria-controls="settings-panel-speech"
+                  tabindex="-1"
+                >
+                  语音识别
+                </button>
+              </div>
+
+              <div
+                class="settings-tab-panels"
+                id="settings-tab-panels-wrap"
+              >
+                <div
+                  class="settings-tab-panel"
+                  role="tabpanel"
+                  id="settings-panel-llm"
+                  aria-labelledby="settings-tab-llm"
+                  data-settings-panel="llm"
+                >
+                  <div class="settings-fieldset">
+                    <label class="settings-row">
+                      <span>预设</span>
+                      <select id="preset-chat"></select>
+                    </label>
+                    <label class="settings-row">
+                      <span>Base URL</span>
+                      <input id="chat-base-url" type="url" autocomplete="off" placeholder="https://..." />
+                    </label>
+                    <label class="settings-row">
+                      <span>API Key</span>
+                      <input id="chat-api-key" type="password" autocomplete="off" />
+                    </label>
+                    <label class="settings-row">
+                      <span>模型</span>
+                      <select id="chat-model"></select>
+                    </label>
+                    <label class="settings-row">
+                      <span>自定义模型名</span>
+                      <input id="chat-model-custom" type="text" autocomplete="off" hidden />
+                    </label>
+                  </div>
+                </div>
+
+                <div
+                  class="settings-tab-panel"
+                  role="tabpanel"
+                  id="settings-panel-tts"
+                  aria-labelledby="settings-tab-tts"
+                  data-settings-panel="tts"
+                  hidden
+                >
+                  <div class="settings-fieldset">
+                    <label class="settings-row">
+                      <span>预设</span>
+                      <select id="preset-tts"></select>
+                    </label>
+                    <label class="settings-row">
+                      <span>Base URL</span>
+                      <input id="tts-base-url" type="url" autocomplete="off" />
+                    </label>
+                    <label class="settings-row">
+                      <span>API Key</span>
+                      <input id="tts-api-key" type="password" autocomplete="off" />
+                    </label>
+                    <label class="settings-row">
+                      <span>模型</span>
+                      <select id="tts-model"></select>
+                    </label>
+                    <label class="settings-row">
+                      <span>自定义模型名</span>
+                      <input id="tts-model-custom" type="text" autocomplete="off" hidden />
+                    </label>
+                    <label class="settings-row">
+                      <span>音色（OpenAI 式）</span>
+                      <select id="tts-voice"></select>
+                    </label>
+                    <label class="settings-row">
+                      <span>TTS 分块</span>
+                      <select
+                        id="tts-chunk-mode"
+                        title="整段=一次合成；其余=最多 3 段渐进（首短→次长→尾最长）并行预取"
+                      >
+                        <option value="whole">整段（一次请求）</option>
+                        <option value="sentence">渐进分段（默认，首包最快）</option>
+                        <option value="aggressive">渐进分段（同左，保留选项）</option>
+                      </select>
+                    </label>
+                    <label class="settings-row">
+                      <span>子块最大字数</span>
+                      <input
+                        id="tts-chunk-max-chars"
+                        type="number"
+                        min="32"
+                        max="400"
+                        step="8"
+                        title="超长单句/再按长度拆时的目标长度；越小首包越快、请求越多"
+                      />
+                    </label>
+                    <label class="settings-row">
+                      <span>并行 TTS 路数</span>
+                      <input
+                        id="tts-concurrent-requests"
+                        type="number"
+                        min="1"
+                        max="3"
+                        step="1"
+                        title="整段模式无效。最多 3 路并发，控制费用；多段时仍可与垫音叠加争取首包"
+                      />
+                    </label>
+                    <label class="settings-row">
+                      <span>第 1 段最大字数</span>
+                      <input
+                        id="tts-first-chunk-max"
+                        type="number"
+                        min="12"
+                        max="48"
+                        step="2"
+                        title="渐进模式：第 1 段尽量短，优先最快首包"
+                      />
+                    </label>
+                    <label class="settings-row">
+                      <span>第 2 段最大字数</span>
+                      <input
+                        id="tts-second-chunk-max"
+                        type="number"
+                        min="32"
+                        max="260"
+                        step="4"
+                        title="渐进模式：第 2 段可更长；第 3 段为剩余（通常最长）"
+                      />
+                    </label>
+                    <label class="settings-row">
+                      <span>最多 TTS 段数</span>
+                      <input
+                        id="tts-max-chunks"
+                        type="number"
+                        min="1"
+                        max="3"
+                        step="1"
+                        title="整段模式仍为 1 次。多段时超过此数会合并相邻文本，控制请求次数（≤3）"
+                      />
+                    </label>
+                    <label class="settings-row settings-row-checkbox">
+                      <input type="checkbox" id="tts-filler-enabled" checked />
+                      <span>播放垫语气音（需 public/audio/tts-fillers/*.wav，可 npm run generate-tts-fillers）</span>
+                    </label>
+                  </div>
+                </div>
+
+                <div
+                  class="settings-tab-panel"
+                  role="tabpanel"
+                  id="settings-panel-speech"
+                  aria-labelledby="settings-tab-speech"
+                  data-settings-panel="speech"
+                  hidden
+                >
+                  <div class="settings-fieldset">
+                    <label class="settings-row">
+                      <span>输入方式</span>
+                      <select id="speech-input-mode">
+                        <option value="browser">浏览器内置（免费，推荐 Chrome）</option>
+                        <option value="dashscope">阿里云百炼多模态转写（录音上传）</option>
+                      </select>
+                    </label>
+                    <p id="speech-browser-hint" class="settings-inline-hint">
+                      使用系统/浏览器语音识别，仅「语言」对内置引擎生效。
+                    </p>
+                    <label class="settings-row">
+                      <span>语言</span>
+                      <select id="speech-lang"></select>
+                    </label>
+                    <div id="dashscope-speech-fields" class="dashscope-speech-fields" hidden>
+                      <label class="settings-row">
+                        <span>百炼根地址</span>
+                        <input
+                          id="dashscope-base-url"
+                          type="url"
+                          autocomplete="off"
+                          placeholder="https://dashscope.aliyuncs.com"
+                        />
+                      </label>
+                      <label class="settings-row">
+                        <span>百炼 API Key</span>
+                        <input
+                          id="dashscope-api-key"
+                          type="password"
+                          autocomplete="off"
+                          placeholder="留空则使用对话里的 Key"
+                        />
+                      </label>
+                      <label class="settings-row">
+                        <span>音频理解模型</span>
+                        <input
+                          id="dashscope-audio-model"
+                          type="text"
+                          autocomplete="off"
+                          placeholder="qwen2-audio-instruct"
+                        />
+                      </label>
+                      <p class="settings-inline-hint">
+                        请求路径固定为
+                        <code>/api/v1/services/aigc/multimodal-generation/generation</code>
+                        ；开发时请在 .env 中配置
+                        <code>VITE_DASHSCOPE_BASE_URL</code> 与根地址一致并重启 dev。
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="settings-footer-actions">
+                <button type="button" id="btn-save-settings" class="btn primary settings-save">
+                  保存设置
+                </button>
+                <button type="button" id="btn-close-settings" class="btn settings-close">
+                  收起设置
+                </button>
+              </div>
+              <p id="settings-hint" class="settings-hint"></p>
+            </div>
+          </details>
+          <div id="log" class="log" aria-live="polite"></div>
+          <div class="composer">
+            <button type="button" id="btn-mic" class="btn mic" title="按住说话，松开发送">
+              🎤
+            </button>
+            <input
+              id="input"
+              type="text"
+              autocomplete="off"
+              placeholder="输入消息…"
+              aria-label="消息"
+            />
+            <button type="button" id="btn-send" class="btn primary">发送</button>
+          </div>
+          <p id="hint" class="hint"></p>
+        </aside>
+      </main>
+      <aside class="api-debug-dock" id="api-debug-dock" aria-label="API 请求调试">
+        <div
+          id="api-debug-panel"
+          class="api-debug-panel"
+          hidden
+          role="region"
+          aria-label="大模型与 TTS 请求记录"
+        >
+          <div class="api-debug-toolbar">
+            <span class="api-debug-title">请求记录（新在上）</span>
+            <button type="button" id="btn-clear-api-debug" class="btn api-debug-clear">
+              清空
+            </button>
+          </div>
+          <div id="api-debug-log" class="api-debug-log"></div>
+        </div>
+      </aside>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
